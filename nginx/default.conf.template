@@ -1,0 +1,86 @@
+# Rendered by the nginx image at startup: ${PUBLIC_HOST} and ${ADMIN_HOST} come
+# from docker-compose (see .env.example). Variables that are not set in the
+# container environment, such as $host, are left alone.
+
+upstream backend_api {
+    server backend:8000;
+}
+
+upstream user_frontend {
+    server frontend-user:80;
+}
+
+upstream admin_frontend {
+    server frontend-admin:80;
+}
+
+upstream media_store {
+    server minio:9000;
+}
+
+# Admin dashboard
+server {
+    listen 80;
+    server_name ${ADMIN_HOST};
+
+    # Uploads go through /api/v1/admin/upload; nginx's default limit is 1 MB.
+    client_max_body_size 20m;
+
+    location /api/ {
+        proxy_pass http://backend_api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+        proxy_pass http://admin_frontend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# Public portfolio site (also the fallback for any other host name)
+server {
+    listen 80 default_server;
+    server_name ${PUBLIC_HOST} localhost _;
+
+    client_max_body_size 20m;
+
+    location /api/ {
+        proxy_pass http://backend_api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Public media files from the MinIO bucket, read-only. This keeps the MinIO
+    # S3 API itself off the internet: set MINIO_EXTERNAL_ENDPOINT to this site's URL.
+    # The bucket root would list every file (MinIO's "download" policy allows it).
+    location = /portfolio-media/ {
+        return 404;
+    }
+
+    location /portfolio-media/ {
+        limit_except GET HEAD {
+            deny all;
+        }
+        # $uri drops the query string, so S3 sub-requests (?list-type=, ?acl...) never reach MinIO
+        proxy_pass http://media_store$uri;
+        proxy_set_header Host minio:9000;
+        proxy_hide_header Set-Cookie;
+        expires 7d;
+    }
+
+    location / {
+        proxy_pass http://user_frontend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
