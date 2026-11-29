@@ -1,11 +1,13 @@
-# Deploy ke server dengan Cloudflare Tunnel
+# Deploy ke server di belakang Cloudflare Tunnel
+
+Panduan ini menganggap Cloudflare Tunnel (`cloudflared`) sudah berjalan. Proyek ini tidak menjalankan cloudflared sendiri. Yang perlu dilakukan hanya menambah dua public hostname ke tunnel yang ada.
 
 Situs dibuka lewat dua subdomain. Keduanya diarahkan ke nginx yang sama, dan nginx memilih situs berdasarkan nama host.
 
-| Subdomain | Service di tunnel | Isi |
-|---|---|---|
-| `porto.example.com` | `http://nginx:80` | Situs publik, `/api`, file media di `/portfolio-media/` |
-| `admin.example.com` | `http://nginx:80` | Dashboard admin, `/api` |
+| Subdomain | Isi |
+|---|---|
+| `porto.example.com` | Situs publik, `/api`, file media di `/portfolio-media/` |
+| `admin.example.com` | Dashboard admin, `/api` |
 
 Tidak perlu subdomain untuk API, MinIO, atau database. Ganti `example.com` dengan domain Anda.
 
@@ -30,42 +32,40 @@ MINIO_EXTERNAL_ENDPOINT=https://porto.example.com
 
 COOKIE_SECURE=true
 COOKIE_DOMAIN=.example.com
-
-CLOUDFLARE_TUNNEL_TOKEN=<token dari langkah 2>
 ```
 
 `ADMIN_PASSWORD` hanya dipakai saat user `admin` dibuat pertama kali. Kalau database sudah punya user admin, password lama tetap berlaku.
 
-## 2. Buat tunnel di Cloudflare
-
-1. Buka Cloudflare Zero Trust, lalu **Networks → Tunnels → Create a tunnel**, pilih **Cloudflared**.
-2. Beri nama, misalnya `web-porto`. Salin token dari perintah instalasi (bagian setelah `--token`) ke `CLOUDFLARE_TUNNEL_TOKEN`. Perintah instalasinya tidak perlu dijalankan, karena cloudflared sudah ada di docker compose.
-3. Di tab **Public Hostname**, tambahkan dua hostname:
-   - `porto` . `example.com`, type `HTTP`, URL `nginx:80`
-   - `admin` . `example.com`, type `HTTP`, URL `nginx:80`
-
-Cloudflare membuat record DNS-nya otomatis.
-
-## 3. Jalankan
+## 2. Jalankan
 
 ```bash
-docker compose --profile tunnel up -d --build
-```
-
-Tanpa `--profile tunnel`, semua service jalan kecuali cloudflared. Mode ini cocok untuk di laptop.
-
-Cek hasilnya:
-
-```bash
+docker compose up -d --build
 docker compose ps
-docker compose logs backend cloudflared --tail 20
 ```
+
+## 3. Tambah public hostname di tunnel yang ada
+
+Di Cloudflare Zero Trust, buka **Networks → Tunnels**, pilih tunnel Anda, lalu tab **Public Hostname**. Tambahkan dua hostname, `porto.example.com` dan `admin.example.com`, keduanya type `HTTP` dengan URL yang sama. URL-nya tergantung di mana cloudflared berjalan:
+
+| Cloudflared berjalan di | URL service | Pengaturan tambahan |
+|---|---|---|
+| Server yang sama, sebagai service biasa (bukan container) | `localhost:8080` | Tidak ada |
+| Server yang sama, sebagai container docker | `nginx:80` | Sambungkan container cloudflared ke network proyek ini (lihat di bawah) |
+| Mesin lain | `<IP server>:8080` | `NGINX_BIND=0.0.0.0` di `.env` |
+
+Untuk cloudflared yang berjalan sebagai container, sambungkan ke network `web-porto_default`:
+
+```bash
+docker network connect web-porto_default <nama container cloudflared>
+```
+
+Biarkan pengaturan **HTTP Host Header** di hostname tetap kosong. Cloudflared harus meneruskan nama host asli (`porto…` atau `admin…`), karena nginx memakainya untuk memilih situs.
 
 Lalu buka `https://porto.example.com` dan `https://admin.example.com`.
 
 ## Port
 
-Semua port hanya dibuka ke `127.0.0.1`, jadi tidak bisa diakses dari luar server. Cloudflared menyambung ke nginx lewat jaringan internal docker.
+Semua port hanya dibuka ke `127.0.0.1`, jadi tidak bisa diakses dari luar server.
 
 - `8080`: nginx. Bisa dibuka ke LAN dengan `NGINX_BIND=0.0.0.0`.
 - `9000`, `9001`: API dan konsol MinIO. Untuk membuka konsol dari laptop:
