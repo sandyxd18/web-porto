@@ -8,11 +8,17 @@ __pycache__/
 *.so
 .Python
 
-# Django
+# Secrets
 .env
+
+# Leftovers from the old Django app (kept out of git if still on disk)
 db.sqlite3
 media/
 staticfiles/
+
+# Node
+node_modules/
+dist/
 
 # Virtual environments
 venv/
