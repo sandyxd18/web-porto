@@ -26,3 +26,6 @@ venv/
 
 # Docker
 *.log
+
+# Browser automation screenshots
+.playwright-mcp/
