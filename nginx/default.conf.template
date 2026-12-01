@@ -2,21 +2,10 @@
 # from docker-compose (see .env.example). Variables that are not set in the
 # container environment, such as $host, are left alone.
 
-upstream backend_api {
-    server backend:8000;
-}
-
-upstream user_frontend {
-    server frontend-user:80;
-}
-
-upstream admin_frontend {
-    server frontend-admin:80;
-}
-
-upstream media_store {
-    server minio:9000;
-}
+# Look container names up through Docker's DNS on every request (cached 10s)
+# instead of once at startup. Otherwise a restarted container that gets a new
+# IP leaves nginx proxying to the old one and every request returns 502.
+resolver 127.0.0.11 valid=10s ipv6=off;
 
 # Admin dashboard
 server {
@@ -27,7 +16,8 @@ server {
     client_max_body_size 20m;
 
     location /api/ {
-        proxy_pass http://backend_api;
+        set $backend_api http://backend:8000;
+        proxy_pass $backend_api;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -35,7 +25,8 @@ server {
     }
 
     location / {
-        proxy_pass http://admin_frontend;
+        set $admin_frontend http://frontend-admin:80;
+        proxy_pass $admin_frontend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -51,7 +42,8 @@ server {
     client_max_body_size 20m;
 
     location /api/ {
-        proxy_pass http://backend_api;
+        set $backend_api http://backend:8000;
+        proxy_pass $backend_api;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -70,14 +62,16 @@ server {
             deny all;
         }
         # $uri drops the query string, so S3 sub-requests (?list-type=, ?acl...) never reach MinIO
-        proxy_pass http://media_store$uri;
+        set $media_store http://minio:9000;
+        proxy_pass $media_store$uri;
         proxy_set_header Host minio:9000;
         proxy_hide_header Set-Cookie;
         expires 7d;
     }
 
     location / {
-        proxy_pass http://user_frontend;
+        set $user_frontend http://frontend-user:80;
+        proxy_pass $user_frontend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
