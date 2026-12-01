@@ -213,8 +213,21 @@ function ProjectCover({ project, index }) {
       <span className="absolute right-[20%] top-[36%] w-[20%] aspect-square bg-ink" />
       <span className="absolute right-[40%] top-[70%] w-[10%] aspect-square bg-line-strong" />
       <span className="absolute right-[10%] top-[70%] w-[10%] aspect-square bg-accent" />
+      <span className="absolute left-0 top-0 bg-bg/90 border-r border-b border-line px-3 py-1.5 text-[11px] text-muted">
+        P-{pad2(index + 1)}
+      </span>
     </div>
   );
+}
+
+// Empty cells that complete the last row of a 3-column hairline grid
+// (gap-px on a bg-line parent), so the lines stay continuous. Desktop only:
+// on mobile the grid is a single column.
+function RowFillers({ count = 0, columns = 3 }) {
+  const missing = (columns - (count % columns)) % columns;
+  return Array.from({ length: missing }, (_, i) => (
+    <div key={`filler-${i}`} className="hidden md:block bg-bg" aria-hidden="true" />
+  ));
 }
 
 /* ------------------------------------------------------------------ */
@@ -232,6 +245,8 @@ export default function App() {
   const [formState, setFormState] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // Name of the file uploaded in the open form, per field, until it is saved
+  const [uploadedNames, setUploadedNames] = useState({});
 
   useEffect(() => {
     fetchContent();
@@ -272,16 +287,24 @@ export default function App() {
   const openEditModal = (type, item = {}) => {
     setActiveModal(type);
     setFormState({ ...item });
+    setUploadedNames({});
   };
 
   const closeModal = () => {
     setActiveModal(null);
     setFormState({});
+    setUploadedNames({});
   };
 
-  const handleFileUpload = async (e, fieldName) => {
-    const file = e.target.files[0];
+  const handleFileUpload = async (e, fieldName, { pdfOnly = false } = {}) => {
+    const input = e.target;
+    const file = input.files[0];
     if (!file) return;
+    if (pdfOnly && !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
+      alert('Please choose a PDF file.');
+      input.value = '';
+      return;
+    }
     setUploading(true);
 
     const formData = new FormData();
@@ -296,9 +319,18 @@ export default function App() {
       if (res.ok) {
         const json = await res.json();
         setFormState((prev) => ({ ...prev, [fieldName]: json.url }));
+        setUploadedNames((prev) => ({ ...prev, [fieldName]: file.name }));
+      } else {
+        const reason =
+          res.status === 401 ? 'your session has expired, log in again'
+          : res.status === 413 ? 'the file is larger than 20 MB'
+          : `server answered ${res.status}`;
+        alert(`Upload failed: ${reason}.`);
+        input.value = '';
       }
     } catch (err) {
       alert('Upload failed: ' + err.message);
+      input.value = '';
     } finally {
       setUploading(false);
     }
@@ -442,6 +474,9 @@ export default function App() {
             <span className="hidden lg:flex items-center gap-2 text-xs text-muted">
               <span className="w-2 h-2 bg-accent" /> open to work
             </span>
+            {canEdit && (
+              <EditButton onClick={() => openEditModal('settings', settings)} label="resume" />
+            )}
             {settings?.resume_file && (
               <a
                 href={settings.resume_file}
@@ -511,7 +546,7 @@ export default function App() {
             index={1}
             eyebrow={getHeading('services')?.pre_title || 'Services'}
             title={getHeading('services')?.title || 'Specialized in'}
-            description={getHeading('services')?.description || 'Three areas I work in day to day, from the rack to the hypervisor.'}
+            description={getHeading('services')?.description || 'The areas I work in day to day, from the rack to the hypervisor.'}
             action={canEdit && (
               <EditButton
                 icon="plus"
@@ -520,9 +555,9 @@ export default function App() {
               />
             )}
           />
-          <div className="grid md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-line">
+          <div className="grid md:grid-cols-3 gap-px bg-line">
             {services?.map((serv, i) => (
-              <article key={serv.id} className="flex flex-col gap-[18px] px-6 sm:px-10 pt-10 pb-12">
+              <article key={serv.id} className="flex flex-col gap-[18px] bg-bg px-6 sm:px-10 pt-10 pb-12">
                 <div className="flex items-start justify-between pb-6">
                   <ServiceIcon variant={i} />
                   <div className="flex items-center gap-3">
@@ -534,6 +569,7 @@ export default function App() {
                 <p className="text-sm leading-relaxed text-muted">{serv.description}</p>
               </article>
             ))}
+            <RowFillers count={services?.length} />
           </div>
         </section>
 
@@ -552,9 +588,9 @@ export default function App() {
               />
             )}
           />
-          <div className="grid md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-line">
+          <div className="grid md:grid-cols-3 gap-px bg-line">
             {portfolios?.map((p, i) => (
-              <article key={p.id} className="group relative flex flex-col">
+              <article key={p.id} className="group relative flex flex-col bg-bg">
                 {canEdit && (
                   <EditButton
                     onClick={() => openEditModal('edit-portfolio', p)}
@@ -573,6 +609,7 @@ export default function App() {
                 </div>
               </article>
             ))}
+            <RowFillers count={portfolios?.length} />
           </div>
         </section>
 
@@ -778,9 +815,31 @@ export default function App() {
                       <label className="block text-muted mb-1">Hero Intro Text</label>
                       <textarea rows="3" value={formState.hero_intro || ''} onChange={(e) => setFormState({ ...formState, hero_intro: e.target.value })} className={inputClass} />
                     </div>
-                    <div>
-                      <label className="block text-muted mb-1">Upload Resume (PDF)</label>
-                      <input type="file" onChange={(e) => handleFileUpload(e, 'resume_file')} className="w-full text-xs text-muted" />
+                    <div className="border border-line p-3 space-y-2">
+                      <label className="block text-muted">Resume (PDF)</label>
+                      <p className="text-soft break-all">
+                        {uploadedNames.resume_file ? (
+                          <>New file: <span className="text-ink">{uploadedNames.resume_file}</span></>
+                        ) : formState.resume_file ? (
+                          <>
+                            Current:{' '}
+                            <a href={formState.resume_file} target="_blank" rel="noreferrer" className="text-ink underline">
+                              {formState.resume_file.split('/').pop()}
+                            </a>
+                          </>
+                        ) : (
+                          'No resume uploaded yet.'
+                        )}
+                      </p>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={(e) => handleFileUpload(e, 'resume_file', { pdfOnly: true })}
+                        className="w-full text-xs text-muted"
+                      />
+                      {uploadedNames.resume_file && (
+                        <p className="text-accent-soft">Uploaded. Click Save to replace the resume on the site.</p>
+                      )}
                     </div>
                   </>
                 )}
